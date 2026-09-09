@@ -106,7 +106,7 @@ export default function LoginPage() {
       } else if (userRole === 'almo' || userRole === 'superintendent') {
         navigate('/almo');
       } else if (userRole === 'inspector') {
-        navigate('/inspector/products');
+        navigate('/inspector/pre-market');
       } else if (userRole === 'sub_inspector' || userRole === 'resolution_desk') {
         navigate('/sub-inspector');
       } else if (['employer', 'manufacturer'].includes(userRole)) {

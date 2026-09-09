@@ -238,8 +238,9 @@ async def add_product_to_pipeline(
 
 # ---------- 2. Pre-Market Packaging Verification Queue & Decision ----------
 class InspectorVerifyPreMarketRequest(BaseModel):
-    decision: str  # "RECOMMEND_APPROVAL" | "RECOMMEND_FIELD_VISIT" | "SEND_TO_DESK" | "ESCALATE_SANCTION" | "REQUEST_REVISION"
-    inspector_notes: str
+    decision: str  # "RECOMMEND_APPROVAL" | "RECOMMEND_FIELD_VISIT" | "SEND_TO_DESK" | "SEND_TO_VIOLATIONS_REVIEW" | "ESCALATE_SANCTION" | "REQUEST_REVISION"
+    inspector_notes: Optional[str] = None
+    notes: Optional[str] = None
     visit_recommended: Optional[bool] = False
     visit_justification: Optional[str] = None
     visit_location_name: Optional[str] = None
@@ -247,8 +248,10 @@ class InspectorVerifyPreMarketRequest(BaseModel):
     scheduled_date: Optional[str] = None
     scheduled_time: Optional[str] = None
     managed_violations: Optional[List[dict]] = None
+    violations: Optional[List[dict]] = None
     deficiencies: Optional[List[str]] = None
     deficiency_directive: Optional[str] = None
+    visit_schedule: Optional[dict] = None
 
 
 async def get_application_violations(app, db: AsyncSession) -> List[dict]:
@@ -504,6 +507,11 @@ async def get_inspector_pre_market_queue(
             "created_at": a.created_at.strftime("%Y-%m-%d %H:%M UTC"),
             "violations": app_violations,
             "violations_count": len([v for v in app_violations if v.get("status") == "DETECTED_BREACH"]),
+            "is_brand_application": bool(
+                not a.inspector_verified_at and
+                not a.inspector_notes and
+                (a.status == PreMarketStatus.PENDING_INSPECTOR or str(a.status).lower() == "pending_inspector")
+            ),
         })
 
 
@@ -527,7 +535,7 @@ async def verify_pre_market_application(
 
     now = datetime.now(timezone.utc)
     app.assigned_inspector_id = current_user.id
-    app.inspector_notes = payload.inspector_notes
+    app.inspector_notes = payload.inspector_notes or payload.notes or ""
     app.inspector_verified_at = now
 
     if payload.decision in ["RECOMMEND_FIELD_VISIT", "DISPATCH_FIELD_VISIT", "RE_FIELD_VISIT", "SEND_BACK_TO_SUB_INSPECTOR"] or payload.visit_recommended:
@@ -648,6 +656,13 @@ async def verify_pre_market_application(
         app.visit_order_no = vo.visit_order_no
         msg = f"Dossier for '{app.product_name}' approved by Lead Inspector and sent to ALMO (Level 3) for statutory report approval."
 
+    elif payload.decision in ["SEND_TO_VIOLATIONS", "SEND_TO_VIOLATIONS_REVIEW", "UNDER_VIOLATIONS_REVIEW", "FLAG_VIOLATIONS", "FLAG_VIOLATIONS_REVIEW", "ADVISE_CORRECTION"]:
+        app.status = PreMarketStatus.UNDER_VIOLATIONS_REVIEW
+        effective_notes = payload.inspector_notes or payload.notes or f"[SENT TO VIOLATIONS REVIEW BY LEAD INSPECTOR {current_user.full_name or current_user.username}] Packaging infractions flagged for statutory violations review."
+        app.inspector_notes = effective_notes
+        app.supervisor_notes = f"Sent to Violations Review on {now.strftime('%Y-%m-%d %H:%M UTC')}. Findings: {effective_notes}"
+        msg = f"Packaging application for '{app.product_name}' flagged with statutory infractions and sent to Violations Review."
+
     elif payload.decision in ["SEND_TO_DESK", "ROUTE_TO_RESOLUTION_DESK", "REJECT_AND_SEND_TO_DESK", "DISPATCH_DEFICIENCY_MEMO"]:
         from app.db.models.models import ResolutionCase, User, UserRole
         from datetime import timedelta
@@ -678,7 +693,7 @@ async def verify_pre_market_application(
         db.add(case)
         await db.flush()
 
-        app.status = PreMarketStatus.PENDING_INSPECTOR
+        app.status = PreMarketStatus.UNDER_VIOLATIONS_REVIEW
         app.inspector_notes = f"[15-DAY DEFICIENCY MEMO {case.case_number}] {memo_text}"
         app.supervisor_notes = f"Rejected & dispatched to 15-Day Resolution Desk (#{case.case_number}) for brand owner rectification."
         msg = f"Statutory 15-Day Deficiency Memo #{case.case_number} dispatched to 15-Day Resolution Desk for '{app.product_name}'. Brand owner notified."
@@ -689,7 +704,7 @@ async def verify_pre_market_application(
         msg = f"Severe violations flagged for '{app.product_name}' and escalated directly to Supervisor for Legal Sanctions & Show-Cause action."
 
     else:
-        app.status = PreMarketStatus.REJECTED_REVISE
+        app.status = PreMarketStatus.UNDER_VIOLATIONS_REVIEW
         app.supervisor_notes = f"Defect Notice issued by Inspector: {payload.inspector_notes}"
         msg = f"Packaging artwork for '{app.product_name}' returned to Brand Owner with formal defect notice for statutory revision."
 

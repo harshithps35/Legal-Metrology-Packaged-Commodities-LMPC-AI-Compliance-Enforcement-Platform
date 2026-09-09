@@ -92,7 +92,7 @@ export default function InspectorProductDetailPage() {
         <h2 className="text-lg font-extrabold text-slate-900">Dossier Not Found</h2>
         <p className="text-xs text-slate-500">The requested packaging commodity could not be found.</p>
         <button
-          onClick={() => navigate('/inspector/products')}
+          onClick={() => navigate('/inspector/pre-market')}
           className="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold hover:bg-blue-700"
         >
           ← Back to Pipeline
@@ -125,7 +125,7 @@ export default function InspectorProductDetailPage() {
       });
       toast.success(`Dossier approved and forwarded to ALMO for Level 3 statutory sanction!`);
       setShowApproveModal(false);
-      navigate('/inspector/products');
+      navigate('/inspector/pre-market');
     } catch (err) {
       console.error(err);
       toast.error(err.response?.data?.detail || 'Failed to approve dossier');
@@ -146,7 +146,7 @@ export default function InspectorProductDetailPage() {
       });
       toast.success('Application rejected and 15-Day Deficiency Notice dispatched!');
       setShowRejectModal(false);
-      navigate('/inspector/products');
+      navigate('/inspector/pre-market');
     } catch (err) {
       console.error(err);
       toast.error(err.response?.data?.detail || 'Failed to reject application');
@@ -167,7 +167,7 @@ export default function InspectorProductDetailPage() {
       });
       toast.success('Re-submitted to Sub-Inspector squad for on-site clarification!');
       setShowClarificationModal(false);
-      navigate('/inspector/products');
+      navigate('/inspector/pre-market');
     } catch (err) {
       console.error(err);
       toast.error(err.response?.data?.detail || 'Failed to re-submit for clarification');
@@ -182,7 +182,7 @@ export default function InspectorProductDetailPage() {
       <div className="flex items-center justify-between flex-wrap gap-4 border-b border-slate-200/80 pb-4">
         <div className="flex items-center gap-3">
           <button
-            onClick={() => navigate('/inspector/products')}
+            onClick={() => navigate('/inspector/pre-market')}
             className="p-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 transition-all shadow-2xs flex items-center gap-1.5 text-xs font-bold cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />

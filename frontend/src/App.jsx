@@ -32,8 +32,8 @@ import SupervisorCouncil from './portals/supervisor/pages/SupervisorCouncil';
 // Portals - Inspector
 import InspectorPortal from './portals/inspector/InspectorPortal';
 import InspectorNavbar from './portals/inspector/components/InspectorNavbar';
-import ActiveProductsWorkbench from './portals/inspector/pages/ActiveProductsWorkbench';
 import PreMarketInspectionQueue from './portals/inspector/pages/PreMarketInspectionQueue';
+import BrandApplicationsPage from './portals/inspector/pages/BrandApplicationsPage';
 import AssignedFieldVisits from './portals/inspector/pages/AssignedFieldVisits';
 import MonthlyLedger from './portals/inspector/pages/MonthlyLedger';
 import InspectorRegister from './portals/inspector/pages/InspectorRegister';
@@ -109,7 +109,7 @@ function RoleRoute({ allowedRoles, children }) {
                 if (user?.role === 'state_commissioner' || user?.role === 'director') navigate('/commissioner');
                 else if (user?.role === 'clmo' || user?.role === 'clmo_supervisor') navigate('/clmo');
                 else if (user?.role === 'almo' || user?.role === 'superintendent') navigate('/almo');
-                else if (user?.role === 'inspector') navigate('/inspector/products');
+                else if (user?.role === 'inspector') navigate('/inspector/pre-market');
                 else if (user?.role === 'sub_inspector' || user?.role === 'resolution_desk') navigate('/sub-inspector');
                 else if (['employer', 'manufacturer'].includes(user?.role)) navigate('/employer/dashboard');
                 else navigate('/login');
@@ -183,7 +183,7 @@ function SharedLayout() {
               else if (user?.role === 'clmo' || user?.role === 'clmo_supervisor' || user?.role === 'supervisor') navigate('/clmo');
               else if (user?.role === 'sub_inspector' || user?.role === 'resolution_desk') navigate('/sub-inspector');
               else if (['employer', 'manufacturer'].includes(user?.role)) navigate('/employer/dashboard');
-              else if (user?.role === 'inspector') navigate('/inspector/products');
+              else if (user?.role === 'inspector') navigate('/inspector/pre-market');
               else navigate('/login');
             }}
             className="text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg cursor-pointer transition-all"
@@ -220,7 +220,7 @@ function RootRedirect() {
   } else if (user.role === 'sub_inspector' || user.role === 'resolution_desk') {
     return <Navigate to="/sub-inspector" replace />;
   } else if (user.role === 'inspector') {
-    return <Navigate to="/inspector/products" replace />;
+    return <Navigate to="/inspector/pre-market" replace />;
   } else if (['employer', 'manufacturer'].includes(user.role)) {
     return <Navigate to="/employer/dashboard" replace />;
   } else if (user.role === 'supervisor') {
@@ -302,14 +302,17 @@ export default function App() {
       {/* Inspector Portal (Level 4 Field Inspectorate) */}
       <Route path="/inspector" element={<InspectorPortal />}>
         <Route index element={<Navigate to="/inspector/pre-market" replace />} />
+        <Route path="brand-applications" element={<RoleRoute allowedRoles={['inspector']}><BrandApplicationsPage /></RoleRoute>} />
+        <Route path="brand-submissions" element={<Navigate to="/inspector/brand-applications" replace />} />
         <Route path="pre-market" element={<RoleRoute allowedRoles={['inspector']}><PreMarketInspectionQueue /></RoleRoute>} />
         <Route path="visits" element={<RoleRoute allowedRoles={['inspector']}><AssignedFieldVisits /></RoleRoute>} />
-        <Route path="products" element={<RoleRoute allowedRoles={['inspector']}><ActiveProductsWorkbench /></RoleRoute>} />
+        <Route path="products" element={<Navigate to="/inspector/pre-market" replace />} />
         <Route path="products/:id" element={<RoleRoute allowedRoles={['inspector', 'supervisor', 'clmo', 'almo']}><InspectorProductDetailPage /></RoleRoute>} />
         <Route path="ledger" element={<RoleRoute allowedRoles={['inspector']}><MonthlyLedger /></RoleRoute>} />
         <Route path="registration" element={<InspectorRegister />} />
+        <Route path="violations" element={<Navigate to="/inspector/pre-market?tab=violations" replace />} />
         <Route path="workspace" element={<Navigate to="/inspector/pre-market" replace />} />
-        <Route path="employers" element={<Navigate to="/inspector/products" replace />} />
+        <Route path="employers" element={<Navigate to="/inspector/pre-market" replace />} />
       </Route>
 
       {/* Employer / Manufacturer Portal (Level 6 Brand Suite) */}

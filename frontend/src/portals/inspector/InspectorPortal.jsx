@@ -8,6 +8,7 @@ import {
   MapPin,
   ClipboardList,
   UserPlus,
+  Building2,
 } from 'lucide-react';
 import ModernPortalLayout from '../../components/layout/ModernPortalLayout';
 
@@ -17,18 +18,18 @@ export default function InspectorPortal() {
       title: 'STATUTORY ENFORCEMENT',
       items: [
         {
+          label: 'Brand Owner Applications',
+          to: '/inspector/brand-applications',
+          exact: false,
+          icon: Building2,
+          badge: 'Inbound Desk',
+        },
+        {
           label: 'Pre-Market Triage & Severity Gate',
           to: '/inspector/pre-market',
           exact: false,
           icon: ShieldCheck,
           badge: 'Triage / Gate',
-        },
-        {
-          label: 'Field Visits & VIR Verification',
-          to: '/inspector/products',
-          exact: true,
-          icon: FileCheck,
-          badge: 'VIR Review',
         },
         {
           label: 'Monthly Activity Ledger',

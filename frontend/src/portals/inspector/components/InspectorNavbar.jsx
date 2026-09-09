@@ -8,6 +8,7 @@ import {
   Shield,
   ShieldCheck,
   MapPin,
+  Building2,
 } from 'lucide-react';
 
 export default function InspectorNavbar() {
@@ -75,7 +76,7 @@ export default function InspectorNavbar() {
           </NavLink>
 
           <NavLink
-            to="/inspector/products"
+            to="/inspector/brand-applications"
             className={({ isActive }) =>
               `flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
                 isActive
@@ -84,8 +85,8 @@ export default function InspectorNavbar() {
               }`
             }
           >
-            <FileCheck className="w-4 h-4 text-amber-400" />
-            <span>Field Visits & VIR Verification</span>
+            <Building2 className="w-4 h-4 text-cyan-400" />
+            <span>Brand Owner Applications</span>
           </NavLink>
 
           <NavLink

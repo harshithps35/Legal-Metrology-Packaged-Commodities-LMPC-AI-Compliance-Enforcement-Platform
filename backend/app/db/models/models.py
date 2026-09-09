@@ -104,6 +104,8 @@ class PreMarketStatus(str, enum.Enum):
     REJECTED_SANCTIONED = "rejected_sanctioned"
     PENDING_REVIEW = "pending_review"
     RESUBMITTED = "resubmitted"
+    UNDER_VIOLATIONS_REVIEW = "under_violations_review"
+    VIOLATIONS_REVIEW = "violations_review"
 
 
 # ---------- Models ----------

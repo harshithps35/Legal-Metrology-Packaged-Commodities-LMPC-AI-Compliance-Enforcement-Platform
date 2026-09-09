@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   FileCheck,
   ShieldCheck,
@@ -84,7 +85,16 @@ export default function PreMarketInspectionQueue() {
     on_site_inspector_remarks: 'Physical inspection completed at production line. Vernier caliper measured numeral height 2.4mm (Pass >= 2.0mm). QA batch records verified.',
   });
 
-  const [queueTab, setQueueTab] = useState('pending'); // 'pending' | 'visits' | 'history' | 'all'
+  const [searchParams] = useSearchParams();
+  const initialTab = searchParams.get('tab') || 'brand_applications';
+  const [queueTab, setQueueTab] = useState(initialTab); // 'brand_applications' | 'pending' | 'violations' | 'visits' | 'history' | 'all'
+
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    if (tabParam) {
+      setQueueTab(tabParam);
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     fetchQueue();
@@ -280,6 +290,31 @@ export default function PreMarketInspectionQueue() {
     setShowViolationsModal(true);
   };
 
+  const handleSendToViolationsReview = async () => {
+    if (!selectedApp) return;
+    try {
+      setVerifying(true);
+      const notes =
+        inspectorNotes ||
+        `Flagged with statutory infractions and routed to Violations Review by Lead Inspector.`;
+      const res = await inspectorAPI.verifyPreMarket(selectedApp.id, {
+        decision: 'SEND_TO_VIOLATIONS_REVIEW',
+        inspector_notes: notes,
+        notes: notes,
+        managed_violations: violationsState,
+      });
+      toast.success(res.data?.message || 'Packaging application routed to Violations Review!');
+      setSelectedApp(null);
+      await fetchQueue();
+      setQueueTab('violations');
+    } catch (err) {
+      console.error(err);
+      toast.error(err.response?.data?.detail || 'Failed to send to Violations Review.');
+    } finally {
+      setVerifying(false);
+    }
+  };
+
   const handleSendToViolationsSubmit = async (e) => {
     e.preventDefault();
     if (!selectedApp) return;
@@ -287,15 +322,18 @@ export default function PreMarketInspectionQueue() {
       setVerifying(true);
       const combinedNotes = `${violationsForm.directive_text} | Required Documents: ${violationsForm.required_docs.join(', ')}`;
       const res = await inspectorAPI.verifyPreMarket(selectedApp.id, {
-        decision: 'SEND_TO_DESK',
+        decision: 'SEND_TO_VIOLATIONS_REVIEW',
         inspector_notes: combinedNotes,
+        notes: combinedNotes,
         deficiency_directive: combinedNotes,
         deficiencies: violationsForm.required_docs,
+        managed_violations: violationsState,
       });
-      toast.success(res.data?.message || 'Statutory violation notice & document requirement dispatched to Brand Owner!');
+      toast.success(res.data?.message || 'Statutory violation notice dispatched! Moved to Violations Queue.');
       setShowViolationsModal(false);
       setSelectedApp(null);
       await fetchQueue();
+      setQueueTab('violations');
     } catch (err) {
       console.error(err);
       toast.error(err.response?.data?.detail || 'Failed to dispatch violations notice.');
@@ -332,6 +370,18 @@ export default function PreMarketInspectionQueue() {
     }
   };
 
+  const isViolationsReview = (q) => {
+    if (!q) return false;
+    const s = (q.status || '').toLowerCase();
+    return (
+      s === 'under_violations_review' ||
+      s === 'violations_review' ||
+      s.includes('violations_review') ||
+      (q.inspector_notes && q.inspector_notes.toLowerCase().includes('violations review')) ||
+      (q.supervisor_notes && q.supervisor_notes.toLowerCase().includes('violations review'))
+    );
+  };
+
   const isVisitActive = (q) => {
     const s = (q.status || '').toLowerCase();
     if (isSubInspectorVerified(q) && s === 'pending_inspector') return false;
@@ -350,9 +400,10 @@ export default function PreMarketInspectionQueue() {
   };
 
   const isHistory = (q) => {
+    if (isViolationsReview(q)) return false;
     if (isSubInspectorVerified(q) && (q.status || '').toLowerCase() === 'pending_inspector') return false;
     const s = (q.status || '').toLowerCase();
-    return s === 'approved_certified' || s === 'rejected_sanctioned' || s === 'rejected_revise';
+    return s === 'approved_certified' || s === 'rejected_sanctioned';
   };
 
   const isSubInspectorVerified = (q) => {
@@ -365,12 +416,30 @@ export default function PreMarketInspectionQueue() {
     );
   };
 
+  // Starting brand owners applying awaiting initial inspector review
+  const isBrandOwnerApplication = (q) => {
+    if (isViolationsReview(q)) return false;
+    if (isHistory(q) || isVisitActive(q)) return false;
+    if (isSubInspectorVerified(q)) return false;
+    const s = (q.status || '').toLowerCase();
+    if (s === 'pending_almo_sanction' || s === 'pending_clmo_approval') return false;
+
+    // Fresh inbound application submitted by brand owner awaiting initial inspector review
+    const isNew = s === 'pending_inspector' || s === 'submitted' || s === 'new' || !q.inspector_verified_at;
+    const isEscalatedViolation = s.includes('violation_issued') || s.includes('sanctioned');
+    return isNew && !isEscalatedViolation;
+  };
+
   const uniqueQueue = Array.from(
     new Map((queue || []).map((item) => [item.id, item])).values()
   );
 
+  const brandAppsQueue = uniqueQueue.filter(isBrandOwnerApplication);
+
   const pendingQueue = uniqueQueue.filter((q) => {
     if (isHistory(q)) return false;
+    if (isBrandOwnerApplication(q)) return false;
+    if (isViolationsReview(q)) return false;
     const s = (q.status || '').toLowerCase();
     if (s === 'pending_almo_sanction' || s === 'pending_clmo_approval') return false;
 
@@ -384,8 +453,10 @@ export default function PreMarketInspectionQueue() {
   });
 
   const violationsQueue = uniqueQueue.filter((q) => {
+    if (isViolationsReview(q)) return true;
     if (isHistory(q) || isVisitActive(q)) return false;
     if (isSubInspectorVerified(q)) return false;
+    if (isBrandOwnerApplication(q)) return false; // Starting brand owners applying do NOT go to violations!
     const s = (q.status || '').toLowerCase();
     if (s === 'pending_almo_sanction' || s === 'pending_clmo_approval') return false;
 
@@ -402,7 +473,9 @@ export default function PreMarketInspectionQueue() {
   });
 
   const filtered = (
-    queueTab === 'pending'
+    queueTab === 'brand_applications'
+      ? brandAppsQueue
+      : queueTab === 'pending'
       ? pendingQueue
       : queueTab === 'violations'
       ? violationsQueue
@@ -456,16 +529,60 @@ export default function PreMarketInspectionQueue() {
         </div>
 
         {/* Stats Pill Row */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-6 pt-5 border-t border-indigo-900/60 text-xs">
-          <div className="bg-slate-950/40 border border-indigo-500/20 rounded-2xl p-3.5 flex items-center justify-between">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mt-6 pt-5 border-t border-indigo-900/60 text-xs">
+          <div
+            onClick={() => setQueueTab('brand_applications')}
+            className={`cursor-pointer transition-all border rounded-2xl p-3.5 flex items-center justify-between ${
+              queueTab === 'brand_applications'
+                ? 'bg-indigo-950/90 border-cyan-400 ring-1 ring-cyan-400'
+                : 'bg-slate-950/40 border-cyan-500/20 hover:border-cyan-400/50'
+            }`}
+          >
             <div>
-              <span className="text-slate-400 text-2xs uppercase block font-bold">Pending Desk Review</span>
-              <span className="text-lg font-black text-amber-300">{pendingQueue.length} Submissions</span>
+              <span className="text-slate-400 text-2xs uppercase block font-bold">Brand Applications</span>
+              <span className="text-lg font-black text-cyan-300">{brandAppsQueue.length} Inbound</span>
+            </div>
+            <Building2 className="w-6 h-6 text-cyan-400/70" />
+          </div>
+
+          <div
+            onClick={() => setQueueTab('violations')}
+            className={`cursor-pointer transition-all border rounded-2xl p-3.5 flex items-center justify-between ${
+              queueTab === 'violations'
+                ? 'bg-indigo-950/90 border-rose-400 ring-1 ring-rose-400'
+                : 'bg-slate-950/40 border-rose-500/20 hover:border-rose-400/50'
+            }`}
+          >
+            <div>
+              <span className="text-slate-400 text-2xs uppercase block font-bold">Violations Review</span>
+              <span className="text-lg font-black text-rose-300">{violationsQueue.length} Active</span>
+            </div>
+            <ShieldAlert className="w-6 h-6 text-rose-400/70" />
+          </div>
+
+          <div
+            onClick={() => setQueueTab('pending')}
+            className={`cursor-pointer transition-all border rounded-2xl p-3.5 flex items-center justify-between ${
+              queueTab === 'pending'
+                ? 'bg-indigo-950/90 border-amber-400 ring-1 ring-amber-400'
+                : 'bg-slate-950/40 border-indigo-500/20 hover:border-amber-400/50'
+            }`}
+          >
+            <div>
+              <span className="text-slate-400 text-2xs uppercase block font-bold">Pending Clearance Review</span>
+              <span className="text-lg font-black text-amber-300">{pendingQueue.length} Ready</span>
             </div>
             <Clock className="w-6 h-6 text-amber-400/60" />
           </div>
 
-          <div className="bg-slate-950/40 border border-indigo-500/20 rounded-2xl p-3.5 flex items-center justify-between">
+          <div
+            onClick={() => setQueueTab('visits')}
+            className={`cursor-pointer transition-all border rounded-2xl p-3.5 flex items-center justify-between ${
+              queueTab === 'visits'
+                ? 'bg-indigo-950/90 border-blue-400 ring-1 ring-blue-400'
+                : 'bg-slate-950/40 border-indigo-500/20 hover:border-blue-400/50'
+            }`}
+          >
             <div>
               <span className="text-slate-400 text-2xs uppercase block font-bold">Field Visit Gateways</span>
               <span className="text-lg font-black text-blue-300">{visitsQueue.length} Active Orders</span>
@@ -473,7 +590,14 @@ export default function PreMarketInspectionQueue() {
             <MapPin className="w-6 h-6 text-blue-400/60" />
           </div>
 
-          <div className="bg-slate-950/40 border border-indigo-500/20 rounded-2xl p-3.5 flex items-center justify-between">
+          <div
+            onClick={() => setQueueTab('history')}
+            className={`cursor-pointer transition-all border rounded-2xl p-3.5 flex items-center justify-between ${
+              queueTab === 'history'
+                ? 'bg-indigo-950/90 border-emerald-400 ring-1 ring-emerald-400'
+                : 'bg-slate-950/40 border-indigo-500/20 hover:border-emerald-400/50'
+            }`}
+          >
             <div>
               <span className="text-slate-400 text-2xs uppercase block font-bold">Certified History</span>
               <span className="text-lg font-black text-emerald-300">{historyQueue.length} Certificates</span>
@@ -486,6 +610,18 @@ export default function PreMarketInspectionQueue() {
       {/* Tabs & Search Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
         <div className="flex bg-slate-100 p-1 rounded-xl gap-1 overflow-x-auto">
+          <button
+            onClick={() => setQueueTab('brand_applications')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+              queueTab === 'brand_applications'
+                ? 'bg-white text-cyan-950 shadow-xs ring-1 ring-cyan-200'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Building2 className="w-3.5 h-3.5 text-cyan-600" />
+            <span>Brand Applications ({brandAppsQueue.length})</span>
+          </button>
+
           <button
             onClick={() => setQueueTab('pending')}
             className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
@@ -568,7 +704,9 @@ export default function PreMarketInspectionQueue() {
         <div className="py-16 text-center bg-white border border-slate-200 rounded-3xl p-8 space-y-2">
           <Package className="w-12 h-12 text-slate-300 mx-auto mb-2" />
           <h3 className="text-sm font-bold text-slate-700">
-            {queueTab === 'violations'
+            {queueTab === 'brand_applications'
+              ? 'No Inbound Brand Owner Applications'
+              : queueTab === 'violations'
               ? 'No Products Under Violations Review'
               : queueTab === 'history'
               ? 'No Certified Records in History'
@@ -577,7 +715,9 @@ export default function PreMarketInspectionQueue() {
               : 'No Packaging Submissions in Queue'}
           </h3>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Applications submitted by packaging manufacturers or brand owners will appear here for optical verification and severity-based statutory review.
+            {queueTab === 'brand_applications'
+              ? 'Applications newly submitted by packaging manufacturers or brand owners will appear here for statutory pre-market review.'
+              : 'Applications submitted by packaging manufacturers or brand owners will appear here for optical verification and severity-based statutory review.'}
           </p>
         </div>
       ) : (
@@ -599,6 +739,8 @@ export default function PreMarketInspectionQueue() {
                     ? 'border-rose-300 bg-rose-50/20'
                     : isMajor
                     ? 'border-amber-200 bg-amber-50/10'
+                    : isBrandOwnerApplication(app)
+                    ? 'border-cyan-200 bg-cyan-50/10 hover:border-cyan-400'
                     : hasBreach
                     ? 'border-rose-200 bg-rose-50/10'
                     : 'border-slate-200 hover:border-indigo-300'
@@ -636,7 +778,17 @@ export default function PreMarketInspectionQueue() {
                         <AlertOctagon className="w-3 h-3 text-rose-700" />
                         <span>Critical Breach</span>
                       </span>
-                    ) : (hasBreach || (app.violations_count || 0) > 0 || (app.violations && app.violations.length > 0)) ? (
+                    ) : isViolationsReview(app) ? (
+                      <span className="text-2xs font-extrabold uppercase bg-rose-100 text-rose-900 border border-rose-300 px-2.5 py-1 rounded-full flex items-center gap-1">
+                        <ShieldAlert className="w-3 h-3 text-rose-700" />
+                        <span>Under Violations Review</span>
+                      </span>
+                    ) : isBrandOwnerApplication(app) ? (
+                      <span className="text-2xs font-extrabold uppercase bg-cyan-100 text-cyan-900 border border-cyan-300 px-2.5 py-1 rounded-full flex items-center gap-1">
+                        <Building2 className="w-3 h-3 text-cyan-700" />
+                        <span>Brand Application</span>
+                      </span>
+                    ) : (hasBreach || (app.violations_count || 0) > 0 || (app.violations && app.violations.some(v => v.status === 'DETECTED_BREACH'))) ? (
                       <span className="text-2xs font-extrabold uppercase bg-rose-100 text-rose-900 border border-rose-300 px-2.5 py-1 rounded-full flex items-center gap-1">
                         <ShieldAlert className="w-3 h-3 text-rose-700" />
                         <span>Under Violations Review</span>
@@ -1114,8 +1266,19 @@ export default function PreMarketInspectionQueue() {
                   selectedApp.has_open_deficiency === true;
 
                 return (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-                    {/* 1. Dispatch Field Visit to Sub-Inspector Squad */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2">
+                    {/* 1. Send to Violations Review */}
+                    <button
+                      onClick={handleSendToViolationsReview}
+                      disabled={verifying}
+                      className="py-3 px-2 rounded-xl bg-purple-900 hover:bg-purple-950 text-white font-extrabold text-xs shadow-md shadow-purple-900/30 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                      title="Route application directly to Violations Review page"
+                    >
+                      {verifying ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldAlert className="w-4 h-4 text-purple-300" />}
+                      <span>Send to Violations Review</span>
+                    </button>
+
+                    {/* 2. Dispatch Field Visit to Sub-Inspector Squad */}
                     {isAlreadySanctioned ? (
                       <div className="py-3 px-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs text-center">
                         <MapPin className="w-4 h-4 text-amber-600 shrink-0" />
@@ -1131,7 +1294,7 @@ export default function PreMarketInspectionQueue() {
                       </button>
                     )}
 
-                    {/* 2. Send to Violations Page & Require Suitable Documents */}
+                    {/* 3. Send to Violations Page & Require Suitable Documents */}
                     <button
                       onClick={() => handleOpenViolationsModal(selectedApp)}
                       disabled={verifying}
@@ -1139,7 +1302,7 @@ export default function PreMarketInspectionQueue() {
                       title="Send to Product Violations page and mandate suitable documents"
                     >
                       <FileText className="w-4 h-4 text-purple-200" />
-                      <span>Send to Violations (Require Docs)</span>
+                      <span>Demand Rectification Docs</span>
                     </button>
 
                     {/* 3. Statutory Endorsement & Forward to ALMO */}
