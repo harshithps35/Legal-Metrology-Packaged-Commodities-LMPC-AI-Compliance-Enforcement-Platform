@@ -29,18 +29,19 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Syntax check (py_compile)
+      - name: Lint & syntax check (ruff + py_compile)
         run: |
           cd backend
           python -m py_compile app/main.py
+          python -m ruff check app/ --select E9,F63,F7,F82
 
       - name: Run tests
         run: |
           cd backend
-          python -m pytest tests/ -v --tb=short || true
+          python -m pytest tests/ -v --tb=short
 
   frontend-build:
-    name: Frontend — Node Build Check
+    name: Frontend — Node Lint & Build
     runs-on: ubuntu-latest
 
     steps:
@@ -55,6 +56,11 @@ jobs:
         run: |
           cd frontend
           npm ci || npm install
+
+      - name: Lint
+        run: |
+          cd frontend
+          npm run lint
 
       - name: Build
         run: |
